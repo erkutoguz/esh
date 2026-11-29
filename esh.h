@@ -1,0 +1,13 @@
+#ifndef ESH_H
+#define ESH_H
+
+#define MAX_BUF_SIZE 1024
+#define MAX_TOK_SIZE 64
+#define TOK_DELIM " \n\t\r"
+
+int execute(char **);
+char **parse_tokens(char *);
+char *read_line(void);
+void esh_loop(void);
+
+#endif
