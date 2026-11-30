@@ -5,7 +5,17 @@
 #define MAX_TOK_SIZE 64
 #define TOK_DELIM " \n\t\r"
 
-int execute_command(char **);
+#include <stdbool.h>
+
+struct command {
+	char **args;
+	char *infile;
+	char *outfile;
+	bool append;
+};
+
+int execute_command(struct command *);
+int parse_command(char **, struct command *);
 char **tokenize(char *);
 char *read_line(void);
 void esh_loop(void);

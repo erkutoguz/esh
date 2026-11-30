@@ -86,6 +86,12 @@ static int builtin_cd(char **args)
 	return 0;
 }
 
+static bool is_redirect(const char *tok)
+{
+	return strcmp(tok, ">") == 0 || strcmp(tok, ">>") == 0 ||
+	       strcmp(tok, "<") == 0;
+}
+
 char *read_line(void)
 {
 	int c, pos = 0;
@@ -143,21 +149,56 @@ char **tokenize(char *line)
 	return tokens;
 }
 
-int execute_command(char **args)
+int parse_command(char **tokens, struct command *cmd)
+{
+	int r = 0, w = 0;
+
+	cmd->args = tokens;
+	cmd->append = false;
+	cmd->infile = NULL;
+	cmd->outfile = NULL;
+
+	while (tokens[r]) {
+		if (!is_redirect(tokens[r])) {
+			tokens[w++] = tokens[r++];
+			continue;
+		}
+		char *op = tokens[r];
+		char *file = tokens[r + 1];
+
+		if (file == NULL || is_redirect(file)) {
+			fprintf(stderr, "esh: syntax error\n");
+			return 1;
+		}
+
+		if (strcmp(op, "<") == 0) {
+			cmd->infile = file;
+		} else {
+			cmd->outfile = file;
+			cmd->append = (strcmp(op, ">>") == 0);
+		}
+		r += 2;
+	}
+	tokens[w] = NULL;
+
+	return 0;
+}
+
+int execute_command(struct command *cmd)
 {
 	pid_t pid;
 	int status;
 
-	if (args[0] == NULL) {
+	if (cmd->args[0] == NULL) {
 		return 0;
 	}
 
-	if (strcmp(args[0], "exit") == 0) {
-		return builtin_exit(args);
+	if (strcmp(cmd->args[0], "exit") == 0) {
+		return builtin_exit(cmd->args);
 	}
 
-	if (strcmp(args[0], "cd") == 0) {
-		return builtin_cd(args);
+	if (strcmp(cmd->args[0], "cd") == 0) {
+		return builtin_cd(cmd->args);
 	}
 
 	pid = fork();
@@ -169,9 +210,31 @@ int execute_command(char **args)
 
 	if (pid == 0) {
 		signal(SIGINT, SIG_DFL);
-		execvp(args[0], args);
+
+		if (cmd->infile) {
+			int infp = open(cmd->infile, O_RDONLY);
+			if (infp == -1) {
+				perror(cmd->infile);
+				_exit(1);
+			}
+			dup2(infp, STDIN_FILENO);
+			close(infp);
+		}
+		if (cmd->outfile) {
+			int fl = (O_CREAT | O_WRONLY |
+				  (cmd->append ? O_APPEND : O_TRUNC));
+			int outfp = open(cmd->outfile, fl, 0666);
+			if (outfp == -1) {
+				perror(cmd->outfile);
+				_exit(1);
+			}
+			dup2(outfp, STDOUT_FILENO);
+			close(outfp);
+		}
+
+		execvp(cmd->args[0], cmd->args);
 		int err = errno;
-		perror(args[0]);
+		perror(cmd->args[0]);
 		_exit(err == ENOENT ? 127 : 126);
 	}
 
@@ -202,9 +265,14 @@ void esh_loop(void)
 		}
 
 		tokens = tokenize(line);
-		if (tokens[0])
-			last_status = execute_command(tokens);
-
+		if (tokens[0]) {
+			struct command cmd;
+			if (parse_command(tokens, &cmd) == 0) {
+				last_status = execute_command(&cmd);
+			} else {
+				last_status = 2;
+			}
+		}
 		free(tokens);
 		free(line);
 	}
