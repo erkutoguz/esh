@@ -1,5 +1,9 @@
+#include <asm-generic/errno-base.h>
+#define _POSIX_C_SOURCE 200809L
+
 #include "esh.h"
 
+#include <signal.h>
 #include <stdio.h>
 #include <unistd.h>
 #include <stdlib.h>
@@ -101,6 +105,12 @@ char *read_line(void)
 		line[pos++] = (char)c;
 	}
 
+	if (c == EOF && ferror(stdin) && errno == EINTR) {
+		clearerr(stdin);
+		line[0] = '\0';
+		return line;
+	}
+
 	if (c == EOF && pos == 0) {
 		free(line);
 		return NULL;
@@ -158,6 +168,7 @@ int execute(char **args)
 	}
 
 	if (pid == 0) {
+		signal(SIGINT, SIG_DFL);
 		execvp(args[0], args);
 		int err = errno;
 		perror(args[0]);
@@ -199,8 +210,21 @@ void esh_loop(void)
 	}
 }
 
+static void handler(int sig)
+{
+	(void)sig;
+	write(STDOUT_FILENO, "\n", 1);
+}
+
 int main(void)
 {
+	struct sigaction sa;
+
+	sa.sa_handler = handler;
+	sigemptyset(&sa.sa_mask);
+	sa.sa_flags = 0;
+	sigaction(SIGINT, &sa, NULL);
+
 	esh_loop();
 	return last_status;
 }
