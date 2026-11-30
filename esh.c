@@ -9,6 +9,7 @@
 #include <string.h>
 #include <sys/wait.h>
 #include <errno.h>
+#include <fcntl.h>
 
 static int last_status = 0;
 
@@ -119,7 +120,7 @@ char *read_line(void)
 	return line;
 }
 
-char **parse_tokens(char *line)
+char **tokenize(char *line)
 {
 	char **tokens = emalloc(MAX_TOK_SIZE * sizeof(*tokens));
 	char *tok;
@@ -142,7 +143,7 @@ char **parse_tokens(char *line)
 	return tokens;
 }
 
-int execute(char **args)
+int execute_command(char **args)
 {
 	pid_t pid;
 	int status;
@@ -200,16 +201,16 @@ void esh_loop(void)
 			break;
 		}
 
-		tokens = parse_tokens(line);
+		tokens = tokenize(line);
 		if (tokens[0])
-			last_status = execute(tokens);
+			last_status = execute_command(tokens);
 
 		free(tokens);
 		free(line);
 	}
 }
 
-static void handler(int sig)
+static void sigint_handler(int sig)
 {
 	(void)sig;
 	write(STDOUT_FILENO, "\n", 1);
@@ -219,7 +220,7 @@ int main(void)
 {
 	struct sigaction sa;
 
-	sa.sa_handler = handler;
+	sa.sa_handler = sigint_handler;
 	sigemptyset(&sa.sa_mask);
 	sa.sa_flags = 0;
 	sigaction(SIGINT, &sa, NULL);

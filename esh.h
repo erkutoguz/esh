@@ -5,8 +5,8 @@
 #define MAX_TOK_SIZE 64
 #define TOK_DELIM " \n\t\r"
 
-int execute(char **);
-char **parse_tokens(char *);
+int execute_command(char **);
+char **tokenize(char *);
 char *read_line(void);
 void esh_loop(void);
 
