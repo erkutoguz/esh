@@ -92,6 +92,22 @@ static bool is_redirect(const char *tok)
 	       strcmp(tok, "<") == 0;
 }
 
+static bool is_pipe(const char *tok)
+{
+	return strcmp(tok, "|") == 0;
+}
+
+static int wait_child(pid_t pid, int *stat)
+{
+	while (waitpid(pid, stat, 0) < 0) {
+		if (errno != EINTR) {
+			perror("esh: waitpid");
+			return 1;
+		}
+	}
+	return 0;
+}
+
 char *read_line(void)
 {
 	int c, pos = 0;
@@ -184,6 +200,91 @@ int parse_command(char **tokens, struct command *cmd)
 	return 0;
 }
 
+int parse_pipeline(char **tokens, struct pipeline *pl)
+{
+	int n_cmds = 1;
+	int start = 0, i = 0;
+
+	for (int p = 0; tokens[p]; ++p) {
+		if (!is_pipe(tokens[p])) {
+			continue;
+		}
+
+		if (p == 0 || tokens[p + 1] == NULL || is_pipe(tokens[p + 1])) {
+			fprintf(stderr, "esh: syntax error (pipe)\n");
+			return 1;
+		}
+		n_cmds++;
+	}
+
+	pl->n_cmds = n_cmds;
+	pl->cmds = emalloc(sizeof(*pl->cmds) * n_cmds);
+
+	for (int p = 0; i < n_cmds; ++p) {
+		if (tokens[p] != NULL && !is_pipe(tokens[p])) {
+			continue;
+		}
+
+		tokens[p] = NULL;
+		if (parse_command(&tokens[start], &pl->cmds[i]) != 0) {
+			free(pl->cmds);
+			return 1;
+		}
+		i++;
+		start = p + 1;
+	}
+
+	return 0;
+}
+
+void free_pipeline(struct pipeline *pl)
+{
+	free(pl->cmds);
+	pl->cmds = NULL;
+	pl->n_cmds = 0;
+}
+
+static _Noreturn void run_child(struct command *cmd, int in_fd, int out_fd)
+{
+	signal(SIGINT, SIG_DFL);
+
+	if (in_fd != -1) {
+		dup2(in_fd, STDIN_FILENO);
+		close(in_fd);
+	}
+
+	if (out_fd != -1) {
+		dup2(out_fd, STDOUT_FILENO);
+		close(out_fd);
+	}
+
+	if (cmd->infile) {
+		int infp = open(cmd->infile, O_RDONLY);
+		if (infp == -1) {
+			perror(cmd->infile);
+			_exit(1);
+		}
+		dup2(infp, STDIN_FILENO);
+		close(infp);
+	}
+	if (cmd->outfile) {
+		int fl = (O_CREAT | O_WRONLY |
+			  (cmd->append ? O_APPEND : O_TRUNC));
+		int outfp = open(cmd->outfile, fl, 0666);
+		if (outfp == -1) {
+			perror(cmd->outfile);
+			_exit(1);
+		}
+		dup2(outfp, STDOUT_FILENO);
+		close(outfp);
+	}
+
+	execvp(cmd->args[0], cmd->args);
+	int err = errno;
+	perror(cmd->args[0]);
+	_exit(err == ENOENT ? 127 : 126);
+}
+
 int execute_command(struct command *cmd)
 {
 	pid_t pid;
@@ -209,40 +310,75 @@ int execute_command(struct command *cmd)
 	}
 
 	if (pid == 0) {
-		signal(SIGINT, SIG_DFL);
-
-		if (cmd->infile) {
-			int infp = open(cmd->infile, O_RDONLY);
-			if (infp == -1) {
-				perror(cmd->infile);
-				_exit(1);
-			}
-			dup2(infp, STDIN_FILENO);
-			close(infp);
-		}
-		if (cmd->outfile) {
-			int fl = (O_CREAT | O_WRONLY |
-				  (cmd->append ? O_APPEND : O_TRUNC));
-			int outfp = open(cmd->outfile, fl, 0666);
-			if (outfp == -1) {
-				perror(cmd->outfile);
-				_exit(1);
-			}
-			dup2(outfp, STDOUT_FILENO);
-			close(outfp);
-		}
-
-		execvp(cmd->args[0], cmd->args);
-		int err = errno;
-		perror(cmd->args[0]);
-		_exit(err == ENOENT ? 127 : 126);
+		run_child(cmd, -1, -1);
 	}
 
-	while (waitpid(pid, &status, 0) < 0) {
-		if (errno != EINTR) {
-			perror("esh: waitpid");
-			return 1;
+	if (wait_child(pid, &status) != 0) {
+		return 1;
+	}
+
+	return child_exit_code(status);
+}
+
+int execute_pipeline(struct pipeline *pl)
+{
+	int status = 1, prev_read = -1, fds[2];
+	int n = pl->n_cmds, started = 0;
+	pid_t *pids = emalloc(n * sizeof(*pids));
+
+	for (int i = 0; i < n; ++i) {
+		bool last = (i == n - 1);
+		int out = -1;
+		if (!last) {
+			if (pipe(fds) == -1) {
+				perror("esh: pipe");
+				break;
+			}
+			out = fds[1];
 		}
+
+		pid_t pid = fork();
+		if (pid == -1) {
+			perror("esh: fork");
+			if (!last) {
+				close(fds[0]);
+				close(fds[1]);
+			}
+			break;
+		}
+
+		if (pid == 0) {
+			if (!last) {
+				close(fds[0]);
+			}
+			run_child(&pl->cmds[i], prev_read, out);
+		}
+
+		pids[started++] = pid;
+
+		if (prev_read != -1) {
+			close(prev_read);
+		}
+		prev_read = -1;
+
+		if (!last) {
+			close(fds[1]);
+			prev_read = fds[0];
+		}
+	}
+
+	if (prev_read != -1) {
+		close(prev_read);
+	}
+
+	for (int i = 0; i < started; ++i) {
+		wait_child(pids[i], &status);
+	}
+
+	free(pids);
+
+	if (started < n) {
+		return 1;
 	}
 
 	return child_exit_code(status);
@@ -266,11 +402,17 @@ void esh_loop(void)
 
 		tokens = tokenize(line);
 		if (tokens[0]) {
-			struct command cmd;
-			if (parse_command(tokens, &cmd) == 0) {
-				last_status = execute_command(&cmd);
-			} else {
+			struct pipeline pl;
+			if (parse_pipeline(tokens, &pl) != 0) {
 				last_status = 2;
+			} else {
+				if (pl.n_cmds == 1) {
+					last_status =
+						execute_command(&pl.cmds[0]);
+				} else {
+					last_status = execute_pipeline(&pl);
+				}
+				free_pipeline(&pl);
 			}
 		}
 		free(tokens);

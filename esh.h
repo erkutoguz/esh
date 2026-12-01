@@ -14,6 +14,14 @@ struct command {
 	bool append;
 };
 
+struct pipeline {
+	struct command *cmds;
+	int n_cmds;
+};
+
+int execute_pipeline(struct pipeline *);
+int parse_pipeline(char **, struct pipeline *);
+void free_pipeline(struct pipeline *);
 int execute_command(struct command *);
 int parse_command(char **, struct command *);
 char **tokenize(char *);
