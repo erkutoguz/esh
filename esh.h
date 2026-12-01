@@ -22,7 +22,7 @@ void esh_loop(void);
 
 /* lexer.c */
 char *read_line(void);
-char **tokenize(char *line);
+char **tokenize(const char *line);
 
 /* parser.c */
 int parse_command(char **tokens, struct command *cmd);

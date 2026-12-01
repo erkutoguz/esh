@@ -1,5 +1,7 @@
 #include "esh.h"
 
+#include <asm-generic/errno-base.h>
+#include <ctype.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -7,7 +9,11 @@
 
 #define MAX_BUF_SIZE 1024
 #define MAX_TOK_SIZE 64
-#define TOK_DELIM " \n\t\r"
+
+static bool is_op(unsigned char c)
+{
+	return (c == '>') || (c == '<') || (c == '|');
+}
 
 char *read_line(void)
 {
@@ -43,25 +49,73 @@ char *read_line(void)
 	return line;
 }
 
-char **tokenize(char *line)
+char **tokenize(const char *line)
 {
-	char **tokens = emalloc(MAX_TOK_SIZE * sizeof(*tokens));
-	char *tok;
-	int pos = 0;
+	size_t len = strlen(line);
+	char **tokens = emalloc(MAX_TOK_SIZE * sizeof(*tokens) + 2 * len + 1);
+	char *buf = (char *)(tokens + MAX_TOK_SIZE);
 
-	tok = strtok(line, TOK_DELIM);
+	size_t p = 0;
+	int n = 0;
+	bool in_tok = false;
 
-	while (tok) {
-		if (pos == MAX_TOK_SIZE - 1) {
-			fprintf(stderr, "esh: too many arg\n");
-			pos = 0;
-			break;
+	for (size_t i = 0; i < len; ++i) {
+		unsigned char c = line[i];
+
+		if (in_tok && (isspace(c) || is_op(c))) {
+			buf[p++] = '\0';
+			in_tok = false;
 		}
-		tokens[pos++] = tok;
-		tok = strtok(NULL, TOK_DELIM);
+		if (isspace(c))
+			continue;
+
+		if (!in_tok) {
+			if (n == MAX_TOK_SIZE - 1) {
+				fprintf(stderr, "esh: too many args\n");
+				n = 0;
+				break;
+			}
+			tokens[n++] = &buf[p];
+			in_tok = true;
+		}
+
+		buf[p++] = c;
+
+		if (is_op(c)) {
+			if (c == '>' && line[i + 1] == '>')
+				buf[p++] = line[++i];
+
+			buf[p++] = '\0';
+			in_tok = false;
+		}
 	}
 
-	tokens[pos] = NULL;
+	if (in_tok) {
+		buf[p] = '\0';
+	}
 
+	tokens[n] = NULL;
 	return tokens;
 }
+
+//char **tokenize(char *line)
+//{
+//	char **tokens = emalloc(MAX_TOK_SIZE * sizeof(*tokens));
+//	char *tok;
+//	int pos = 0;
+//
+//	tok = strtok(line, TOK_DELIM);
+//
+//	while (tok) {
+//		if (pos == MAX_TOK_SIZE - 1) {
+//			fprintf(stderr, "esh: too many arg\n");
+//			pos = 0;
+//			break;
+//		}
+//		tokens[pos++] = tok;
+//		tok = strtok(NULL, TOK_DELIM);
+//	}
+//
+//	tokens[pos] = NULL;
+//
+//	return tokens;///}
