@@ -1,16 +1,24 @@
-CC = gcc
-CFLAGS = -std=c11 -O0 -g -Wall -Wextra -fsanitize=address,undefined
+CC      = gcc
+CFLAGS  = -std=c11 -D_POSIX_C_SOURCE=200809L -O0 -g -Wall -Wextra -fsanitize=address,undefined
 LDFLAGS = -fsanitize=address,undefined
+
+BUILD = build
+SRCS  = main.c lexer.c parser.c exec.c builtins.c util.c
+OBJS  = $(SRCS:%.c=$(BUILD)/%.o)
+BIN   = $(BUILD)/esh
 
 .PHONY: all clean
 
-all: esh
+all: $(BIN)
 
-esh: esh.o
+$(BIN): $(OBJS)
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
 
-esh.o: esh.c esh.h
-	$(CC) $(CFLAGS) -c $<
+$(BUILD)/%.o: %.c esh.h | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD):
+	mkdir -p $@
 
 clean:
-	rm -f *.o esh
+	rm -rf $(BUILD)

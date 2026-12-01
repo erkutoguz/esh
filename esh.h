@@ -1,11 +1,8 @@
 #ifndef ESH_H
 #define ESH_H
 
-#define MAX_BUF_SIZE 1024
-#define MAX_TOK_SIZE 64
-#define TOK_DELIM " \n\t\r"
-
 #include <stdbool.h>
+#include <stddef.h>
 
 struct command {
 	char **args;
@@ -19,13 +16,28 @@ struct pipeline {
 	int n_cmds;
 };
 
-int execute_pipeline(struct pipeline *);
-int parse_pipeline(char **, struct pipeline *);
-void free_pipeline(struct pipeline *);
-int execute_command(struct command *);
-int parse_command(char **, struct command *);
-char **tokenize(char *);
-char *read_line(void);
+/* main.c */
+extern int last_status;
 void esh_loop(void);
+
+/* lexer.c */
+char *read_line(void);
+char **tokenize(char *line);
+
+/* parser.c */
+int parse_command(char **tokens, struct command *cmd);
+int parse_pipeline(char **tokens, struct pipeline *pl);
+void free_pipeline(struct pipeline *pl);
+
+/* exec.c */
+int execute_command(struct command *cmd);
+int execute_pipeline(struct pipeline *pl);
+
+/* builtins.c */
+int builtin_exit(char **args);
+int builtin_cd(char **args);
+
+/* util.c */
+void *emalloc(size_t sz);
 
 #endif
