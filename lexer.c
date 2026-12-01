@@ -97,25 +97,3 @@ char **tokenize(const char *line)
 	tokens[n] = NULL;
 	return tokens;
 }
-
-//char **tokenize(char *line)
-//{
-//	char **tokens = emalloc(MAX_TOK_SIZE * sizeof(*tokens));
-//	char *tok;
-//	int pos = 0;
-//
-//	tok = strtok(line, TOK_DELIM);
-//
-//	while (tok) {
-//		if (pos == MAX_TOK_SIZE - 1) {
-//			fprintf(stderr, "esh: too many arg\n");
-//			pos = 0;
-//			break;
-//		}
-//		tokens[pos++] = tok;
-//		tok = strtok(NULL, TOK_DELIM);
-//	}
-//
-//	tokens[pos] = NULL;
-//
-//	return tokens;///}
