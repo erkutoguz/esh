@@ -1,6 +1,5 @@
 #include "esh.h"
 
-#include <asm-generic/errno-base.h>
 #include <ctype.h>
 #include <errno.h>
 #include <stdio.h>
@@ -13,6 +12,11 @@
 static bool is_op(unsigned char c)
 {
 	return (c == '>') || (c == '<') || (c == '|');
+}
+
+static bool is_quote(unsigned char c)
+{
+	return (c == '"') || (c == '\'');
 }
 
 char *read_line(void)
@@ -58,10 +62,22 @@ char **tokenize(const char *line)
 	size_t p = 0;
 	int n = 0;
 	bool in_tok = false;
+	char quote = 0;
 
 	for (size_t i = 0; i < len; ++i) {
 		unsigned char c = line[i];
 
+		/* inside quotes: only matching quote closes, evrything is literal */
+		if (quote) {
+			if (c == quote) {
+				quote = 0;
+			} else {
+				buf[p++] = c;
+			}
+			continue;
+		}
+
+		/* whitespace or an op ends the curr word */
 		if (in_tok && (isspace(c) || is_op(c))) {
 			buf[p++] = '\0';
 			in_tok = false;
@@ -69,6 +85,7 @@ char **tokenize(const char *line)
 		if (isspace(c))
 			continue;
 
+		/* start a new token */
 		if (!in_tok) {
 			if (n == MAX_TOK_SIZE - 1) {
 				fprintf(stderr, "esh: too many args\n");
@@ -79,8 +96,15 @@ char **tokenize(const char *line)
 			in_tok = true;
 		}
 
+		/* opening quote: keep the token open, don't copy the quote */
+		if (is_quote(c)) {
+			quote = c;
+			continue;
+		}
+
 		buf[p++] = c;
 
+		/*op is a token by itself */
 		if (is_op(c)) {
 			if (c == '>' && line[i + 1] == '>')
 				buf[p++] = line[++i];
@@ -90,7 +114,10 @@ char **tokenize(const char *line)
 		}
 	}
 
-	if (in_tok) {
+	if (quote) {
+		fprintf(stderr, "esh: syntax error with %c\n", quote);
+		n = 0;
+	} else if (in_tok) {
 		buf[p] = '\0';
 	}
 
