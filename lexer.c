@@ -19,6 +19,11 @@ static bool is_quote(unsigned char c)
 	return (c == '"') || (c == '\'');
 }
 
+static size_t expand_status(char *dst)
+{
+	return (size_t)sprintf(dst, "%d", last_status);
+}
+
 char *read_line(void)
 {
 	int c, pos = 0;
@@ -71,6 +76,10 @@ char **tokenize(const char *line)
 		if (quote) {
 			if (c == quote) {
 				quote = 0;
+			} else if (quote == '"' && c == '$' &&
+				   line[i + 1] == '?') {
+				p += expand_status(&buf[p]);
+				i++;
 			} else {
 				buf[p++] = c;
 			}
@@ -102,6 +111,11 @@ char **tokenize(const char *line)
 			continue;
 		}
 
+		if (c == '$' && line[i + 1] == '?') {
+			p += expand_status(&buf[p]);
+			i++;
+			continue;
+		}
 		buf[p++] = c;
 
 		/*op is a token by itself */
