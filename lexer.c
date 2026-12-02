@@ -19,9 +19,72 @@ static bool is_quote(unsigned char c)
 	return (c == '"') || (c == '\'');
 }
 
-static size_t expand_status(char *dst)
+static size_t name_len(const char *s)
 {
-	return (size_t)sprintf(dst, "%d", last_status);
+	size_t n = 0;
+	if (!isalpha((unsigned char)*s) && s[0] != '_')
+		return 0;
+
+	while (isalnum((unsigned char)s[n]) || s[n] == '_')
+		n++;
+
+	return n;
+}
+
+static const char *lookup(const char *name, size_t len)
+{
+	char *key = emalloc(len + 1);
+	const char *val;
+
+	memcpy(key, name, len);
+	key[len] = '\0';
+	val = getenv(key);
+	free(key);
+	return val;
+}
+
+static bool expand(const char *line, size_t *i, char *buf, size_t *p)
+{
+	const char *src = &line[*i + 1];
+	const char *val;
+	char status[4];
+	size_t used;
+
+	if (*src == '?') {
+		snprintf(status, sizeof(status), "%d", last_status);
+		val = status;
+		used = 1;
+	} else {
+		used = name_len(src);
+		if (used == 0)
+			return false;
+
+		val = lookup(src, used);
+	}
+
+	if (val) {
+		size_t len = strlen(val);
+		memcpy(&buf[*p], val, len);
+		*p += len;
+	}
+	*i += used;
+	return true;
+}
+
+static size_t expansion(const char *line)
+{
+	size_t room = 0;
+
+	for (const char *s = strchr(line, '$'); s; s = strchr(s + 1, '$')) {
+		size_t n = name_len(s + 1);
+
+		const char *val = n ? lookup(s + 1, n) : NULL;
+		if (val) {
+			room += strlen(val);
+		}
+	}
+
+	return room;
 }
 
 char *read_line(void)
@@ -61,7 +124,8 @@ char *read_line(void)
 char **tokenize(const char *line)
 {
 	size_t len = strlen(line);
-	char **tokens = emalloc(MAX_TOK_SIZE * sizeof(*tokens) + 2 * len + 1);
+	size_t size = 2 * len + 1 + expansion(line);
+	char **tokens = emalloc(MAX_TOK_SIZE * sizeof(*tokens) + size);
 	char *buf = (char *)(tokens + MAX_TOK_SIZE);
 
 	size_t p = 0;
@@ -77,9 +141,7 @@ char **tokenize(const char *line)
 			if (c == quote) {
 				quote = 0;
 			} else if (quote == '"' && c == '$' &&
-				   line[i + 1] == '?') {
-				p += expand_status(&buf[p]);
-				i++;
+				   expand(line, &i, buf, &p)) {
 			} else {
 				buf[p++] = c;
 			}
@@ -91,6 +153,7 @@ char **tokenize(const char *line)
 			buf[p++] = '\0';
 			in_tok = false;
 		}
+
 		if (isspace(c))
 			continue;
 
@@ -111,11 +174,9 @@ char **tokenize(const char *line)
 			continue;
 		}
 
-		if (c == '$' && line[i + 1] == '?') {
-			p += expand_status(&buf[p]);
-			i++;
+		if (c == '$' && expand(line, &i, buf, &p))
 			continue;
-		}
+
 		buf[p++] = c;
 
 		/*op is a token by itself */
